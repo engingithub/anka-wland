@@ -1,0 +1,7 @@
+{
+  "name": "anka-wland",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node probes/w01.mjs" },
+  "devDependencies": { "wland": "0.1.0-261208-e72f4c9" }
+}
