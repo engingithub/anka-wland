@@ -58,10 +58,31 @@ A future one-way pipe could report terminal writes when the last reader goes
 away. The WebSocket layer has its own rule under [RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1).
 After sending Close, send no more data frames even if TCP still accepts bytes.
 
-For wlandd, a local application failure removes only that client's resources.
-Losing the browser in passthrough mode invalidates all clients on that engine
-generation. Never resume a partial record on a new link. A reconnect needs
-fresh protocol state and a full first image. See [display sessions](session-design.md).
+## How this fits SM149
+
+Endpoint failure reports transport progress. SM149 governs who may change a
+session and how operations settle. The SA148 signal adapter leaves SIGPIPE
+outside its selected subset. The proposed TX_CLOSED result still requires
+a concrete socket contract and implementation.
+
+- A failed write ends progress on that transmit path. Neither that result
+  nor receive EOF alone proves loss of the whole attachment. An authorized
+  detach or authenticated whole-link loss applies only to the exact current
+  route. A stale transport cannot detach its successor.
+- On browser loss, stop using the old passthrough connections. Keep the
+  logical session and unaffected memberships alive. A new transport needs
+  fresh authorization, a later epoch, fresh protocol state and a full image.
+  Never transfer a partially sent record to the new link.
+- Keep the original operation in custody until its owner settles it. Preserve
+  the accepted prefix without claiming peer delivery. A cancellation request
+  alone cannot establish zero effect. Terminal socket status and client
+  buffer release do not establish that retained storage can be refunded.
+- An application exit invalidates that incarnation’s access. Membership
+  removal and session closure are independent authorized transitions.
+  Neither follows automatically from an endpoint error.
+
+See [SM149 display mapping](session-design.md#sm149-display-mapping) for
+authority, receipt delivery and reclamation rules.
 
 ## Verification and missing tests
 
@@ -87,4 +108,6 @@ result. Before selecting an ABI, add explicit tests for the following cases.
 4. Cancel and rebind, then deliver a stale failure. Verify that the replacement
    stays live. Verify that invalid spans or revoked authority cannot query its state.
 5. Close one local client while another progresses. Then drop the shared browser
-   link during a commit and verify complete per-generation cleanup.
+   link during a commit. Check that the session stays open, that the original
+   operation settles exactly once and that delayed errors cannot affect a
+   newly authorized attachment.

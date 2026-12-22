@@ -1,8 +1,9 @@
 # Display sessions and the Anka64 service model
 
 **Status** — Design investigation after [W01](W01-investigation.md). Only the
-headless exchange and optional QEMU echo path have run. Session management,
-protected display IPC, a WebSocket server and the guest daemon are proposals.
+headless exchange and optional QEMU echo path have run. SM149 supplies the formal authority
+contract. Its display integration, protected IPC, WebSocket endpoint and
+guest daemon remain proposed.
 
 ## How existing Wayland applications use wland
 
@@ -52,32 +53,104 @@ on that connection. An application identity spanning connections would
 require another mechanism. A display session also needs object, buffer and
 event lifetimes even if the TCP connection never changes.
 
-## Connection and session design to investigate
+## SM149 display mapping
 
-Start with one browser link and one protected client. Keep the relay process
-lifetime separate from the lifetime of each link and client.
+The common authority model comes from Anka’s SM149 formal checkpoint of
+2026-12-22. Keep transport mechanics and Wayland protocol state in the relay.
+Use the trusted session service for authority decisions. A TCP connection,
+STREAM ID, process slot or browser-supplied epoch alone proves no authority.
 
-| Scope | Proposed state and cleanup |
+| Display concept | SM149 scope and policy |
 | --- | --- |
-| Transport | Endpoint ticket, queue budgets, read cursor, outstanding write suffix, EOF and cancellation. Close or cancel the ticket and refund reservations once. |
-| Browser link | Fresh generation, negotiated transport, decoder state, connection-ID allocator and active clients. In passthrough mode a lost engine ends its client connections. |
-| Application | Process incarnation, browser generation, nonzero STREAM connection ID, local event queue and quota. Detach on exit and drop stale replies. |
-| Per-client objects | Object ID and interface version, surface pending and committed state, pool references, damaged regions and outstanding callbacks. Validate ownership before each access. |
+| Desktop | An exact logical session with its own lifecycle. Admission, removal and session closure require independent administrative rights. |
+| Application and browser participants | Each admitted membership binds a verified stable subject to one session. Check the acting process or peer incarnation separately. A new process cannot claim an old process’s pending results. |
+| Browser connection | A lane belonging to the browser membership. An attached route binds the session, membership, lane, epoch, transport incarnation and authenticated actor. |
+| Keyboard and pointer input | A binding from the browser member to the intended application member, with target consent, exact receiver endpoint, event kind and scoped grants. Select `CurrentOnly` when creating the binding. |
+| Pixel transfer | A route-bound operation with its own requester, service owner, identity and reserved resources. The transfer cannot move to another route. |
+| Buffers and queues | Retained resources with exact allocation and accounting identities. Track surface state, pending damage, callbacks and client-visible buffer release separately. |
 
-Proposed relay states are **waiting → active → closing → waiting**. During
-closing, invalidate the old generation before accepting a replacement. Stop
-new commits, cancel unfinished writes, release outstanding source references,
-notify local clients and reclaim charged storage. A repeated close must be
-harmless. Never reuse a STREAM connection ID within a daemon run. Keep
-Wayland object IDs scoped to a single client and follow their own reuse rules.
+### Browser loss and reattachment
 
-Upstream allows a new browser to take over the link. The initial prototype
-can reject a second browser while one is active. If takeover is added, tear
-down the old session before exposing a new one. A browser reload in
-passthrough mode loses compositor state. Upstream's **session profile** keeps
-the compositor in the relay and lets a viewer reconnect. That is a different
-deployment and is outside the first Anka64 implementation. See the
-[STREAM rules and profiles](https://github.com/pithings/wland/blob/9fb5cfc66893e1b58bd9d329e79a0e9cdf6664f1/protocol/STREAM.md#rules).
+1. **Attach.** Admit the members, authenticate the actor and authorize a
+   fresh transport. Start one lane at epoch one. Refuse takeover while
+   attached, even though upstream wland supports replacing a tab.
+2. **Detach.** Accept an authorized detach or authenticated loss of the exact
+   link. Receive EOF alone is insufficient. Stop accepting new work for that
+   route and notify affected clients. Passthrough loses the compositor’s
+   Wayland objects and app connections. Membership and application processes
+   can survive. The application must handle display loss to remain running.
+3. **Reattach.** Check the exact detached lane, current membership, actor,
+   fresh transport, grants and quota. Advance the epoch without wrapping.
+   Reject delayed disconnects and events from the previous link. Recreate
+   protocol connections, registry bindings, surfaces and configuration,
+   then send a full first image. Never reuse a STREAM connection ID within
+   a daemon run or append an old write suffix to a new connection.
+4. **Remove or close.** Removing one membership disables its routes without
+   affecting other memberships. An authorized logical close permanently
+   disables new data admission and delivery for this session. Neither
+   operation grants process termination rights. Collect only after authorized
+   retirement of child records and quiescence of outstanding work.
+
+For example, suppose a click was queued at epoch 7 and the same user
+reattaches at epoch 8. The old click keeps its original receipt. Check
+the exact origin again at delivery and retire the stale click by explicit
+discard. It must never reach the replacement desktop. The receipt cannot
+be relabeled, consumed twice or switched to `RetainOriginal` on dequeue.
+Native event admission and current receive authority remain independent checks.
+
+Upstream’s [STREAM profiles](https://github.com/pithings/wland/blob/9fb5cfc66893e1b58bd9d329e79a0e9cdf6664f1/protocol/STREAM.md#rules)
+describe where composition runs. Its session profile keeps a compositor
+in the relay. SM149 can preserve logical membership in either profile,
+but cannot restore a lost browser’s pixels or protocol objects.
+
+### Future shared sessions
+
+The [multi-viewer proposal](shared-sessions.md) extends the single-browser
+design with independent viewer attachments, one authoritative compositor
+and per-window access rules. Removing a viewer need not end the desktop
+or another viewer’s presentation.
+
+### Settlement and resource ownership
+
+A cancel request needs an exact operation grant. Only the owning service can
+confirm that no effect occurred after quiescence. A committed prefix remains
+part of the outcome if commit wins a race with cancellation. Detach or close
+cannot erase that work. Service death recovery needs its own authorization
+and remains open. Readback requires an independent grant and the original
+live requester.
+
+Reserve records, bytes and work under explicit session, owner and global
+limits. Reserve control capacity independently so an authorized close can
+proceed even when data queues are full. Attempted work remains charged.
+Returning a client buffer after copying, discarding a receipt and refunding
+an allocation are distinct actions. Refund once against the exact token
+only after actual quiescent reclamation.
+
+### Verification boundary
+
+The local Anka packet contains `docs/SESSION_AUTHORITY.md`,
+`docs/SESSION_AUTHORITY_VERIFICATION.json` and the SM149 Kleis families.
+These files were untracked at review time on top of Anka `e5e90da4`.
+The contract document’s SHA-256 was
+`a1cc0b3db5a2bc6270b9c3a9e5d947cdfac7479fbff943a1eacee0b3bed80496`.
+Use a checkout containing the packet to repeat the check from the Anka root.
+
+```sh
+bash scripts/check-anka110-session-authority.sh
+```
+
+The local run passed 8 runner tests, 373 positive witnesses and 373
+explicitly disproved hostile witnesses across nine families, including
+the restricted NE147 projection. These checks cover formal transitions.
+They do not prove a concurrent implementation, scheduler fairness, trusted
+browser authentication or display service behavior.
+
+NE147’s existing terminal binding covers a controller and application.
+Its scalar occurrence replies alone cannot establish an attachment epoch.
+A trusted receipt ledger or equivalent protected binding and cursor must
+preserve origin. The SA148 signal adapter addresses a separate terminal
+integration. Persistent HTTP and wlandd are future consumers of SM149.
+Neither belongs on the critical path for nano.
 
 ## Does Anka64 need WebSockets?
 
@@ -107,19 +180,21 @@ must distinguish backpressure, receive EOF and permanent transmit failure.
 
 ## Before W02
 
-1. Trace a protected endpoint through provisioning, scheduler readiness, RX
-   delivery, TX draining and cancellation. Determine how to wait for either
-   local IPC or socket progress without exhausting the dispatch budget.
-2. Run two request/reply exchanges with a peer-selected second value before
-   either side exits. Force short transfers, split headers, coalesced messages,
-   would-block, queue saturation and a disconnect mid-record.
-3. Reconnect with a new generation, reuse a process slot, and inject a delayed
-   reply. Require zero stale delivery, no double release and restored quotas.
-   Test both client-first and browser-first shutdown.
-4. Specify candidate Kleis invariants for isolation, non-amplification of
-   authority, atomic commit, bounded storage and eventual cleanup under
-   explicit scheduling assumptions. No formal verification is claimed here.
-5. Decide which operations merit a shared Anka userspace connection library
-   for HTTP and the relay. Keep WebSocket framing, Wayland object tracking
-   and display policy outside the common connection lifecycle. Record the
-   result before committing to a new kernel API.
+Review the trusted Anka runtime against these requirements. Track missing
+primitives upstream without assuming new syscall rights or implementing an
+independent session manager in wlandd.
+
+1. Identify who authenticates the browser and application, provisions grants
+   and binds the exact endpoint. Confirm the protected application allowlist.
+2. Demonstrate repeated duplex exchanges under short writes and backpressure.
+   Require a wakeup or terminal outcome on failure without busy polling.
+3. Detach during a partial transfer, then reattach. Inject old input, a
+   delayed close and a stale completion after process-slot reuse. Verify
+   no delivery to the replacement and exact settlement of the old operation.
+4. Exhaust ordinary capacity and exercise authorized close using the reserved
+   control budget. Check duplicate close, receipt retirement, quiescence
+   and one refund per reclaimed allocation.
+
+Keep standalone codec experiments separate from runtime acceptance. The
+[roadmap](W01-investigation.md#bandwidth-and-next-decisions) records the
+subsequent guest and QEMU integration tests.

@@ -1,7 +1,7 @@
 # ADR 001 — Copy-mode prototype and the guest boundary
 
-**Status** — Proposed for the first implementation. W01 tests the compositor
-interface. It does not settle the kernel ABI or physical transport.
+**Status** — SM149 adopted as the session authority contract. The relay,
+IPC and transport design remains proposed. W01 tests the compositor interface.
 
 ## Context
 
@@ -10,7 +10,21 @@ initial target is one application on QEMU, with a route to the same application
 on hardware. A Linux process, Unix descriptor passing, host pointers and shared
 host RAM cannot be prerequisites of the guest API.
 
-## Proposed decision
+## Session authority decision
+
+Use Anka’s SM149 model for identity, delegation, attachment, receipt delivery,
+operation settlement and resource accounting. The display service defines
+Wayland object lifetimes and recovery policy. It should consume trusted
+Anka primitives without creating a parallel grant registry or assuming new
+syscalls. The [display mapping](session-design.md#sm149-display-mapping)
+records the formal evidence and missing runtime support.
+
+A browser link carries a single authorized attachment in the initial design.
+Use `CurrentOnly` for interactive input. Losing the link detaches its exact
+route. Removing a member, closing the session and stopping a process each
+require separate authority. Reattachment grants no rights by inheritance.
+
+## Proposed relay design
 
 Run a protected Anka64 userspace relay, provisionally named `wlandd`.
 The browser owns composition. A host adapter may bridge transport framing
@@ -26,8 +40,9 @@ Use the [protected HTTP service](https://github.com/engingithub/anka/blob/e5e90d
 as the guest C reference. It uses private buffers and a provisioned socket,
 retries would-block and handles short writes. It serves one bounded request
 and exits. The relay must instead process both directions throughout a
-session, preserve partial records across scheduling turns and tear down
-client state when either peer disconnects. Start with one client per session.
+connection and preserve partial records across scheduling turns. On link loss,
+retire the affected wire state while retaining unsettled operations. Start
+with one application and one browser attachment per logical session.
 A test can launch one instance. Persistent supervision and restart remain open.
 
 1. **Application to relay.** Preserve Wayland request, event and object
@@ -57,8 +72,9 @@ when Anka64 has a suitable Rust toolchain. No Rust port is required now.
 Compile the service with AnkaCC2 and feed a fixed synthetic client through a
 test-only local interface. Use the W01 headless engine as the peer. Require
 the synthetic guest client to acknowledge the returned configure serial,
-then have the relay forward two commits
-across short writes, receive a frame callback and clean up on disconnect.
+then have the relay forward two commits across short writes and receive a
+frame callback. Disconnect the browser and verify that its route becomes
+unusable while the application and logical session remain live.
 Compare pixels and event order with W01. Host test code is outside the
 deployment path.
 
@@ -84,12 +100,22 @@ a direct browser connection and checks required before this integration.
   accepting a commit. If blocked, retain ownership and retry without silently
   discarding damage or partially publishing state. After the final source read,
   release the copy-mode buffer locally. Track frame callbacks independently.
-- Bound work, queue sizes and in-flight bytes by a selected profile. On invalid
-  lengths, truncated input or disconnect, end the session, reclaim resources
-  and invalidate its IDs. Never route events to a recycled connection.
+- Account for bytes, records and work at session, owner and global scopes.
+  Reserve independent control capacity at creation. Reject malformed records
+  and stop the affected stream. Require trusted link-loss evidence or an
+  authorized detach. Never replay an old record on a replacement link.
+- Retire receipts and settle operations under their original identities.
+  Refund retained storage once, only after actual quiescent reclamation.
 - Keep a development browser bridge local and explicitly paired with one
   session. Do not expose clipboard, file transfer, DMA, handle backends,
   keyboard keymaps or arbitrary host access in the initial subset.
+
+## Future scope
+
+[Shared desktops and per-window sharing](shared-sessions.md) require decisions
+about compositor placement, trusted content selection and input arbitration.
+This ADR keeps the initial one-browser scope. Simultaneous viewers need a
+separate design review before implementation.
 
 ## Consequences and alternatives
 

@@ -3,8 +3,9 @@
 **Yes at the protocol boundary.** A host-generated exchange reached the upstream
 Wasm compositor without a Linux relay. The available QEMU application console
 can replay a finite binary record. It cannot carry the live configure, frame
-and input exchange. First investigate persistent connection handling. Then use the same
-engine as an independent oracle for the Anka64 guest relay.
+and input exchange. Use the same engine as an independent oracle for the
+Anka64 guest relay. Session authority follows the later
+[SM149 design](session-design.md#sm149-display-mapping).
 
 ## Evidence and reproducibility
 
@@ -115,16 +116,19 @@ Even 100 Mbit/s Ethernet tops out near 10 such redraws/s before overhead.
 At 115,200 baud with 8N1, the W01 first record takes about 373 ms one way.
 A 64 × 64 tile takes at least 1.42 s at that rate. These are arithmetic
 bounds, not benchmarks. Use UART for bring-up and sparse changes. Measure
-dirty area, queued bytes, end-to-end latency and dropped sessions before
+dirty area, queued bytes, end-to-end latency and lost links before
 choosing compression or a board link.
 
 | Milestone | Exit test |
 | --- | --- |
-| Before W02 | [Investigate session tracking](session-design.md). Demonstrate repeated duplex exchanges, bounded queues, teardown and stale-event rejection in one protected service. Decide which parts belong in a shared library. |
+| Before W02 | [Review SM149 runtime readiness](session-design.md#before-w02). Identify trusted provisioning, receipt provenance, operation custody and reserved control capacity. Verify repeated duplex exchanges and stale-event rejection. |
 | W02 | Build the guest C relay core and test its bounded incremental codec with a synthetic client. Exercise split records, malformed lengths, padded stride, channel conversion and short writes. Use W01 as the reference. |
 | W03 | Provision a live typed stream in the Anka development runner. Have the relay forward a real configure to the synthetic client, return its acknowledgement, update the surface twice and handle callbacks and disconnect. |
-| W04 | Connect a separate protected application through local IPC. Test ownership, buffer reuse, client exit and stale IDs. |
-| W05 | Carry the same exchange through QEMU and a browser. Compare transcripts with the runner, exercise input and reconnect, then qualify a hardware adapter. |
+| W04 | Connect a separate protected application through local IPC. Test scoped grants, buffer reuse, independent member removal and stale IDs. |
+| W05 | Carry the same exchange through QEMU and a browser. Compare transcripts with the runner, exercise authorized reattachment and a full redraw, and reject old-epoch input before qualifying hardware. |
+
+Beyond W05, [shared desktops and per-window sharing](shared-sessions.md)
+are optional research topics. They do not block the single-client relay.
 
 See [ADR 001](ADR-001-display-boundary.md) for the proposed guest service.
 No upstream code or binaries are vendored. Review the upstream

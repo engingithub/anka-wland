@@ -15,16 +15,22 @@ program before handing it to the compositor. The host still authors every reques
 
 - [Investigation, evidence and next milestones](docs/W01-investigation.md)
 - [ADR 001 — Copy-mode prototype and the guest boundary](docs/ADR-001-display-boundary.md)
-- [Session tracking, event loops and the HTTP service comparison](docs/session-design.md)
+- [SM149 display sessions, event loops and the HTTP service comparison](docs/session-design.md)
+- [Peer closure and broken writes](docs/peer-closure.md)
+- [Future extension — Shared desktops and per-window sharing](docs/shared-sessions.md)
 - [Executable protocol probe](probes/w01.mjs)
 
-## Next investigation
+## Session authority and the next step
 
-Prove that one protected service can handle multiple request/reply exchanges
-on one connection, including a stalled peer and disconnect. The current HTTP
-service handles one request per run. Decide what connection machinery can be
-shared before building the guest relay. Neither a production daemon nor a
-persistent connection manager is included in W01.
+The display design adopts Anka’s **SM149** session authority model. A browser
+disconnect ends the live compositor connection. The logical session and its
+memberships can survive. A replacement browser must establish a fresh,
+authorized attachment and rebuild its Wayland state.
+
+SM149 is a formal contract. W01 exercises the compositor independently.
+Before W02, check the trusted runtime interfaces against the
+[display integration criteria](docs/session-design.md#before-w02).
+The guest daemon, protected client IPC and live browser link remain future work.
 
 ## Reproduce
 
