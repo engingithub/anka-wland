@@ -99,6 +99,12 @@ byte-stream path the engine handles them. Choose one owner for each transport.
 A copy-mode buffer release means the relay has finished reading client memory.
 It says nothing about presentation. W01 exercises only the stream callback path.
 
+## When a writer loses its peer
+
+See [broken writes and peer closure](peer-closure.md) for the non-POSIX
+proposal, existing test evidence and remaining cases. The connection layer
+must distinguish backpressure, receive EOF and permanent transmit failure.
+
 ## Before W02
 
 1. Trace a protected endpoint through provisioning, scheduler readiness, RX
